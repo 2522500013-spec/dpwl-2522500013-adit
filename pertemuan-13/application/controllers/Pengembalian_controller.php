@@ -1,0 +1,15 @@
+<?php
+require_once APPPATH.'models/Pengembalian_model.php';
+require_once APPPATH.'helpers/auth_helper.php';
+class Pengembalian_controller extends Controller {
+    private Pengembalian_model $model;
+    public function __construct(){ $this->model=new Pengembalian_model(); }
+    private function method(string $m):void{if(strtoupper($_SERVER['REQUEST_METHOD']??'GET')!==$m){http_response_code(405);header('Allow: '.$m);exit('Method Not Allowed');}}
+    private function token():string{if(empty($_SESSION['_csrf_p12']))$_SESSION['_csrf_p12']=bin2hex(random_bytes(32));return $_SESSION['_csrf_p12'];}
+    private function cekToken():void{$sent=(string)($_POST['_token']??'');if($sent===''||!hash_equals($this->token(),$sent)){http_response_code(419);exit('Token keamanan tidak valid. Muat ulang halaman.');}}
+    private function pesan(string $type,string $msg,string $url):never{$_SESSION['flash_pengembalian']=['type'=>$type,'message'=>$msg];header('Location: '.site_url($url));exit;}
+    public function index():void{require_admin_login();$this->method('GET');try{$this->view('admin/pengembalian',['username'=>$_SESSION['admin_username'],'daftarPengembalian'=>$this->model->getDaftarPengembalian(),'flash'=>$this->ambilFlash()]);}catch(Throwable $e){error_log('P12 daftar: '.$e->getMessage());http_response_code(500);exit('Daftar pengembalian belum dapat ditampilkan. Periksa struktur basis data P12.');}}
+    private function ambilFlash():?array{$f=$_SESSION['flash_pengembalian']??null;unset($_SESSION['flash_pengembalian']);return $f;}
+    public function detail(string $kode=''):void{require_admin_login();$this->method('GET');$kode=trim(str_replace('~','/',$kode));if($kode===''){http_response_code(400);exit('Kode transaksi wajib tersedia.');}try{$d=$this->model->getDetailPengembalian($kode);if(!$d){http_response_code(404);exit('Transaksi tidak memenuhi persyaratan pengembalian atau sudah diproses.');}$this->view('admin/pengembalian_detail',['username'=>$_SESSION['admin_username'],'detail'=>$d,'daftarKendaraan'=>$d['daftar_kendaraan'],'flash'=>$this->ambilFlash(),'token'=>$this->token()]);}catch(Throwable $e){error_log('P12 detail: '.$e->getMessage());http_response_code(500);exit('Detail pengembalian belum dapat ditampilkan.');}}
+    public function proses(string $kode=''):void{require_admin_login();$this->method('POST');$this->cekToken();$kode=trim(str_replace('~','/',$kode));$url='admin/pengembalian/detail/'.str_replace('/','~',$kode);try{$detail=$this->model->getDetailPengembalian($kode);if(!$detail)throw new DomainException('Transaksi tidak memenuhi persyaratan pengembalian atau sudah diproses.');$kodeKembali=$this->model->prosesPengembalian($kode,(string)($_POST['kode_bayar']??''),(string)($_POST['stts_blk']??''),(string)($_POST['ket_blk']??''));$this->pesan('success','Pengembalian berhasil dicatat dengan kode '.$kodeKembali.'.','admin/pengembalian');}catch(Throwable $e){error_log('P12 proses '.$kode.': '.$e->getMessage());$msg=($e instanceof DomainException||$e instanceof InvalidArgumentException)?$e->getMessage():'Pengembalian gagal diproses. Periksa struktur tabel dan coba kembali.';$this->pesan('error',$msg,$url);}}
+}
